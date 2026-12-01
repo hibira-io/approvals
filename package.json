@@ -1,6 +1,6 @@
 {
   "name": "@hibira-io/approvals",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Human approvals for AI agents over Hibira realtime channels: tool-call approval inbox for the Vercel AI SDK, Mastra and LangGraph, with React and Vue components",
   "keywords": [
     "ai",

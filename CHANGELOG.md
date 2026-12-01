@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- `hibiraApproval()` in `@hibira-io/approvals/ai-sdk`: a `toolApproval`
+  function for AI SDK 7's generateText, streamText and ToolLoopAgent. Each
+  tool call goes to a person on Hibira Approvals (link, push or chat card)
+  and the run waits for their answer; rejected or unanswered calls reach
+  the model as denied with the reason. Needs only an app ID and an API
+  token, no inbox to host.
 - The Go package lives in [hibira-io/go](https://github.com/hibira-io/go) as
   `github.com/hibira-io/go/approvals`. The untagged `go/` folder here is
   removed.

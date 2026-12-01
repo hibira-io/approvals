@@ -1,6 +1,7 @@
 import Pusher from 'pusher';
 import { createApprovals, memoryStore, type ApprovalRequest } from '@hibira-io/approvals';
-import { approvalCalls, approvalMessage } from '@hibira-io/approvals/ai-sdk';
+import { approvalCalls, approvalMessage, hibiraApproval } from '@hibira-io/approvals/ai-sdk';
+import { generateText } from 'ai';
 import { approvalCalls as mastraCalls, resumeMastra } from '@hibira-io/approvals/mastra';
 import { approval, resumeValue, type ApprovalDecision } from '@hibira-io/approvals/langgraph';
 import { createApprovalsClient } from '@hibira-io/approvals/client';
@@ -35,3 +36,8 @@ async function sqlGate(sql: string): Promise<string> {
   return kind;
 }
 void sqlGate;
+
+async function toolApprovalFlow(model: Parameters<typeof generateText>[0]['model']) {
+  return generateText({ model, prompt: 'x', toolApproval: hibiraApproval({ appId: 'a', token: 't', tools: ['refund'] }) });
+}
+void toolApprovalFlow;
