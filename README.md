@@ -114,6 +114,39 @@ before any body parser. `getUser` then gets `request.raw`, the original
 
 ## Vercel AI SDK
 
+### Hosted: hibiraApproval
+
+The quickest way, with nothing to host: pass `hibiraApproval()` as the AI
+SDK's `toolApproval`. Each listed tool call goes to a person on
+[Hibira Approvals](https://hibira.io/approvals), who answers from a link, a
+push notification or a Slack, Teams or Telegram card. The run waits; an
+approved call runs, and a rejected or unanswered one reaches the model as
+denied with the reason.
+
+```js
+import { generateText } from 'ai';
+import { hibiraApproval } from '@hibira-io/approvals/ai-sdk';
+
+const { text } = await generateText({
+  model,
+  tools: { lookup_order, refund_order },
+  toolApproval: hibiraApproval({
+    appId: process.env.HIBIRA_APP_ID,
+    token: process.env.HIBIRA_API_TOKEN,
+    tools: ['refund_order'],
+    title: (call) => `Refund order ${call.input.order}?`,
+    onRequest: ({ url }) => console.log('Waiting for approval:', url),
+  }),
+  prompt: 'Refund order 1042 in full.',
+});
+```
+
+Create the API token in the [Hibira portal](https://hibira.io/portal) under
+API tokens. `approvers` and `quorum` pick who must answer in an Approvals
+workspace, and `expiresInMinutes` (default 10) is how long the run waits.
+
+### In your own app: needsApproval and the inbox
+
 Mark the tool with `needsApproval`, then open a request when the result
 contains approval requests:
 

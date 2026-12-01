@@ -97,3 +97,113 @@ export function applyToUIMessages(messages, request) {
     return changed ? { ...message, parts } : message;
   });
 }
+
+const DEFAULT_API = 'https://hibira.io';
+const MAX_WAIT_SECONDS = 25;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function preview(value) {
+  let text;
+  try {
+    text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  } catch {
+    text = String(value);
+  }
+  return text.length > 4000 ? `${text.slice(0, 4000)}…` : text;
+}
+
+/**
+ * A `toolApproval` function for generateText, streamText and ToolLoopAgent
+ * that sends each tool call to a person on Hibira Approvals and waits for
+ * their answer while the run is paused: they get a link, a push notification
+ * or a chat card, and approve or reject on their phone. Approved calls run;
+ * rejected or unanswered ones reach the model as denied, with the reason.
+ *
+ * Needs a Hibira API token (HIBIRA_API_TOKEN) and an app ID. `tools` limits
+ * which tools ask; other tools run without asking.
+ */
+export function hibiraApproval(options = {}) {
+  const {
+    appId = typeof process !== 'undefined' ? process.env.HIBIRA_APP_ID : undefined,
+    token = typeof process !== 'undefined' ? process.env.HIBIRA_API_TOKEN : undefined,
+    apiUrl = DEFAULT_API,
+    tools,
+    title,
+    details,
+    agent = 'AI SDK agent',
+    approvers,
+    quorum,
+    expiresInMinutes = 10,
+    onRequest,
+    fetch: fetchImpl = globalThis.fetch,
+  } = options;
+  if (!appId) throw new Error('hibiraApproval needs appId (or HIBIRA_APP_ID)');
+  if (!token) throw new Error('hibiraApproval needs token (or HIBIRA_API_TOKEN)');
+  const only = tools ? new Set(tools) : null;
+  const base = `${String(apiUrl).replace(/\/+$/, '')}/api/v1/apps/${encodeURIComponent(appId)}/approvals`;
+
+  async function call(method, url, body, timeoutMs = 30_000) {
+    const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetchImpl(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await res.text();
+    let data;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { error: text };
+    }
+    if (!res.ok) {
+      const err = new Error(`Hibira approvals: ${res.status} ${data.message || data.error || text}`.trim());
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  return async ({ toolCall }) => {
+    if (only && !only.has(toolCall.toolName)) return 'not-applicable';
+    const request = {
+      title: typeof title === 'function' ? title(toolCall) : title || `Run ${toolCall.toolName}?`,
+      details: typeof details === 'function' ? details(toolCall) : details || `${toolCall.toolName}\n${preview(toolCall.input)}`,
+      options: ['Approve', 'Reject'],
+      expires_in_minutes: expiresInMinutes,
+      agent,
+    };
+    if (approvers?.length) request.approvers = approvers;
+    if (quorum) request.quorum = quorum;
+
+    let a = await call('POST', base, request);
+    const url = a.url;
+    if (onRequest) await onRequest({ id: a.approval_id, url, toolCall });
+
+    const expires = a.expires_at ? Date.parse(a.expires_at) : NaN;
+    const deadline = (Number.isNaN(expires) ? Date.now() + expiresInMinutes * 60_000 : expires) + 30_000;
+    while (a.status === 'pending') {
+      const left = Math.floor((deadline - Date.now()) / 1000);
+      if (left <= 0) break;
+      const wait = Math.min(MAX_WAIT_SECONDS, left);
+      const started = Date.now();
+      try {
+        a = await call('GET', `${base}/${encodeURIComponent(a.approval_id)}?wait=${wait}`, undefined, (wait + 15) * 1000);
+      } catch (err) {
+        if (err.status && err.status < 500 && err.status !== 429) throw err;
+        await sleep(5000);
+        continue;
+      }
+      // A question from the approver returns at once; don't spin while it waits.
+      if (a.status === 'pending' && Date.now() - started < 2000) await sleep(5000);
+    }
+
+    const who = a.answered_by ? a.answered_by.name || a.answered_by.email : '';
+    if (a.status === 'approved') return { type: 'approved', reason: who ? `Approved by ${who}` : 'Approved' };
+    if (a.status === 'pending' || a.status === 'expired') return { type: 'denied', reason: 'Nobody approved this tool call in time.' };
+    const by = who ? ` by ${who}` : '';
+    return { type: 'denied', reason: a.comment ? `Rejected${by}: ${a.comment}` : `Rejected${by}.` };
+  };
+}
