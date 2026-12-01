@@ -140,7 +140,9 @@ export function hibiraApproval(options = {}) {
   if (!appId) throw new Error('hibiraApproval needs appId (or HIBIRA_APP_ID)');
   if (!token) throw new Error('hibiraApproval needs token (or HIBIRA_API_TOKEN)');
   const only = tools ? new Set(tools) : null;
-  const base = `${String(apiUrl).replace(/\/+$/, '')}/api/v1/apps/${encodeURIComponent(appId)}/approvals`;
+  let root = String(apiUrl);
+  while (root.endsWith('/')) root = root.slice(0, -1);
+  const base = `${root}/api/v1/apps/${encodeURIComponent(appId)}/approvals`;
 
   async function call(method, url, body, timeoutMs = 30_000) {
     const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
